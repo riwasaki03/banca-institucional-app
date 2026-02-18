@@ -1216,7 +1216,153 @@ def render_colocaciones():
                 total_acc = sum(x["Ingreso año (S/)"] for x in st.session_state.col_cal_ops)
                 st.metric("TOTAL acumulado (ingreso año)", f"S/ {total_acc:,.2f}")
 
+def render_rof():
+    st.title("📈 ROF | Puntos × Volumen → Ingreso potencial")
 
+    st.markdown(
+        """
+        <div class="card">
+          <h3>ROF: cálculo rápido y acumulable</h3>
+          <p>
+            Ingresa spread promedio (en puntos), volumen a transaccionar (USD) y cliente (opcional).
+            El ingreso potencial se calcula como: <b>Volumen USD × (Puntos/10,000)</b> (en S/).
+          </p>
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
+    st.write("")
+
+    # ---------- Session state ----------
+    if "rof_ops" not in st.session_state:
+        st.session_state.rof_ops = []
+    if "rof_count" not in st.session_state:
+        st.session_state.rof_count = 0
+
+    # ---------- Inputs principales ----------
+    col1, col2, col3 = st.columns([1, 1.2, 1.2])
+
+    with col1:
+        puntos = st.number_input(
+            "Spread Promedio (Puntos)",
+            min_value=0.0,
+            value=15.0,
+            step=1.0,
+            format="%.2f",
+            help="Ej: 15 puntos = 15/10,000."
+        )
+
+    with col2:
+        volumen_usd = st.number_input(
+            "Volumen a transaccionar (USD)",
+            min_value=0.0,
+            value=10_000_000.0,
+            step=100_000.0,
+            format="%.2f"
+        )
+
+    with col3:
+        cliente = st.text_input(
+            "Nombre de Cliente (Opcional)",
+            value="",
+            placeholder="Ej: Cliente X"
+        )
+
+    # ---------- Cálculo ingreso potencial ----------
+    ingreso_pen = volumen_usd * (puntos / 10_000.0)
+
+    st.write("")
+    k1, k2, k3 = st.columns(3)
+    k1.metric("Ingreso potencial (S/)", f"S/ {ingreso_pen:,.2f}")
+    k2.metric("Spread (puntos)", f"{puntos:,.2f} pts")
+    k3.metric("Spread (%)", f"{(puntos/100):.4f}%")  # 100 pts = 1%
+
+    st.write("")
+    b1, b2 = st.columns(2)
+
+    with b1:
+        if st.button("➕ ACUMULAR", use_container_width=True):
+            st.session_state.rof_count += 1
+
+            nombre_final = cliente.strip()
+            if nombre_final == "":
+                nombre_final = f"Operación {st.session_state.rof_count}"
+
+            st.session_state.rof_ops.append({
+                "Cliente": nombre_final,
+                "Volumen USD": float(volumen_usd),
+                "Spread (pts)": float(puntos),
+                "Ingreso potencial (S/)": float(ingreso_pen),
+            })
+            st.success(f"Acumulado: {nombre_final}")
+
+    with b2:
+        if st.button("🧹 BORRAR TODO", use_container_width=True):
+            st.session_state.rof_ops = []
+            st.session_state.rof_count = 0
+            st.warning("Acumulado reiniciado a 0.")
+
+    st.divider()
+
+    # ---------- Meta de ingreso + volumen requerido ----------
+    st.subheader("🎯 Meta de ingreso (S/) vs acumulado")
+
+    colM1, colM2 = st.columns([1, 1])
+
+    with colM1:
+        meta_ingreso_pen = st.number_input(
+            "Ingreso objetivo (S/)",
+            min_value=0.0,
+            value=1_000_000.0,
+            step=10_000.0,
+            format="%.2f"
+        )
+
+    # Volumen requerido para llegar a la meta usando el spread actual
+    if puntos > 0:
+        volumen_req = meta_ingreso_pen / (puntos / 10_000.0)
+    else:
+        volumen_req = 0.0
+
+    with colM2:
+        st.metric("Volumen requerido (USD) con spread actual", f"USD {volumen_req:,.2f}")
+
+    # ---------- Tabla + totales ----------
+    left, right = st.columns([1.25, 1])
+
+    with left:
+        st.subheader("📋 Operaciones acumuladas")
+        if len(st.session_state.rof_ops) == 0:
+            st.info("Aún no hay operaciones acumuladas.")
+        else:
+            st.table(st.session_state.rof_ops)
+
+    with right:
+        st.subheader("📌 Totales y brecha")
+
+        total_vol = sum(op["Volumen USD"] for op in st.session_state.rof_ops) if st.session_state.rof_ops else 0.0
+        total_ing = sum(op["Ingreso potencial (S/)"] for op in st.session_state.rof_ops) if st.session_state.rof_ops else 0.0
+
+        gap = meta_ingreso_pen - total_ing
+
+        # Volumen adicional para cerrar brecha (con spread actual)
+        if puntos > 0:
+            vol_adic = max(gap, 0.0) / (puntos / 10_000.0)
+        else:
+            vol_adic = 0.0
+
+        st.metric("TOTAL volumen acumulado (USD)", f"USD {total_vol:,.2f}")
+        st.metric("TOTAL ingreso acumulado (S/)", f"S/ {total_ing:,.2f}")
+
+        if gap <= 0:
+            st.success(f"✅ Meta cumplida. Exceso: S/ {abs(gap):,.2f}")
+        else:
+            st.warning(f"⚠️ Falta para la meta: S/ {gap:,.2f}")
+            st.info(f"💡 Volumen adicional requerido (USD) con spread actual: **USD {vol_adic:,.2f}**")
+
+
+
+    
 
 
 # ============ CASCARONES (por ahora) ============
@@ -1244,6 +1390,8 @@ elif vista == "Vista Cartera":
 elif vista == "Colocaciones":
     render_colocaciones()
 elif vista == "ROF":
-    render_placeholder("ROF", "ROF: estructura de resultados financieros; drivers, margen, y descomposición.")
+    render_rof()
 elif vista == "INOF":
     render_placeholder("INOF", "INOF: ingresos no financieros/operacionales; comisiones, fees, cross-sell y tracking.")
+
+
